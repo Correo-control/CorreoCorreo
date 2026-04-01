@@ -1,0 +1,371 @@
+
+<style>
+*{box-sizing:border-box;}
+canvas{display:block;border-radius:var(--border-radius-lg);border:0.5px solid var(--color-border-tertiary);width:100%;}
+input[type=number]{width:74px;text-align:center;font-size:13px;}
+select{padding:5px 8px;font-size:13px;border-radius:var(--border-radius-md);border:0.5px solid var(--color-border-secondary);background:var(--color-background-primary);color:var(--color-text-primary);cursor:pointer;}
+.btn{padding:5px 12px;font-size:13px;border-radius:var(--border-radius-md);border:0.5px solid var(--color-border-secondary);background:transparent;color:var(--color-text-primary);cursor:pointer;}
+.btn:hover{background:var(--color-background-secondary);}
+.btn.primary{border-color:var(--color-border-info);color:var(--color-text-info);}
+.btn.danger{border-color:#E24B4A;color:#E24B4A;padding:3px 8px;}
+.sec{font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;color:var(--color-text-tertiary);margin:12px 0 6px;}
+.sec:first-child{margin-top:0;}
+.tcard{border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);margin-bottom:8px;overflow:hidden;}
+.tcard-head{display:flex;align-items:center;gap:8px;padding:8px 12px;cursor:pointer;user-select:none;background:var(--color-background-secondary);}
+.tcard-head:hover{background:var(--color-background-primary);}
+.tcard-body{padding:10px 12px;border-top:0.5px solid var(--color-border-tertiary);}
+.chk-row{display:flex;align-items:center;gap:6px;margin-bottom:5px;font-size:13px;}
+.unit{font-size:11px;color:var(--color-text-secondary);}
+.warn{font-size:12px;color:var(--color-text-warning);background:var(--color-background-warning);border-radius:var(--border-radius-md);padding:5px 9px;margin-top:5px;}
+.ok{font-size:12px;color:var(--color-text-success);background:var(--color-background-success);border-radius:var(--border-radius-md);padding:5px 9px;margin-top:5px;}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:6px;margin-top:8px;}
+.stat{background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:7px 9px;}
+.stat-lbl{font-size:11px;color:var(--color-text-tertiary);}
+.stat-val{font-size:14px;font-weight:500;}
+.step{border-left:2px solid var(--color-border-secondary);padding:4px 0 4px 10px;margin-bottom:4px;font-size:12px;line-height:1.6;}
+.step-n{font-size:10px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;color:var(--color-text-tertiary);}
+.dot{width:11px;height:11px;border-radius:50%;flex-shrink:0;}
+.chevron{font-size:11px;color:var(--color-text-tertiary);margin-left:auto;}
+</style>
+
+<div style="display:flex;gap:14px;flex-wrap:wrap;padding:4px 0;">
+
+<div style="flex:0 0 300px;min-width:260px;max-height:90vh;overflow-y:auto;padding-right:4px;">
+
+  <div class="sec">Planeta / gravedad</div>
+  <div style="display:flex;gap:6px;align-items:center;margin-bottom:4px;">
+    <select id="planet" onchange="onPlanetChange()">
+      <option value="9.8">Tierra — 9.8 m/s²</option>
+      <option value="1.62">Luna — 1.62 m/s²</option>
+      <option value="3.72">Marte — 3.72 m/s²</option>
+      <option value="24.79">Júpiter — 24.79 m/s²</option>
+      <option value="custom">Personalizado</option>
+    </select>
+    <input type="number" id="g-custom" value="9.8" min="0.1" step="0.1" style="display:none;width:68px;" oninput="gVal=parseFloat(this.value)||9.8;recompute();">
+    <span style="font-size:12px;color:var(--color-text-secondary);">m/s²</span>
+  </div>
+
+  <div class="sec">Trayectorias</div>
+  <div id="traj-list"></div>
+  <div style="display:flex;gap:6px;margin-top:4px;">
+    <button class="btn primary" onclick="addTraj()">+ Nueva trayectoria</button>
+    <button class="btn danger" onclick="clearAll()">Limpiar</button>
+  </div>
+
+  <div id="results-area"></div>
+</div>
+
+<div style="flex:1;min-width:260px;">
+  <canvas id="cv"></canvas>
+  <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+    <button class="btn primary" id="btn-play" onclick="toggleAnim()">Animar</button>
+    <button class="btn" onclick="resetAnim()">Reiniciar</button>
+    <span style="font-size:12px;color:var(--color-text-secondary);">t = <b id="t-disp">0.00</b> s</span>
+    <span style="font-size:11px;color:var(--color-text-tertiary);margin-left:4px;">— púrpura=vx · verde=vy · color=v total</span>
+  </div>
+</div>
+
+</div>
+
+<script>
+const dark=matchMedia('(prefers-color-scheme: dark)').matches;
+const COLS=['#378ADD','#D85A30','#1D9E75','#D4537E','#7F77DD','#EF9F27'];
+const VARS=[
+  {id:'v0',   lbl:'v₀',    unit:'m/s', desc:'Velocidad inicial'},
+  {id:'theta',lbl:'θ',     unit:'°',   desc:'Ángulo'},
+  {id:'vx',   lbl:'vx',   unit:'m/s', desc:'Componente x de v₀'},
+  {id:'vy0',  lbl:'vy₀',  unit:'m/s', desc:'Componente y inicial'},
+  {id:'h0',   lbl:'h₀',   unit:'m',   desc:'Altura inicial'},
+  {id:'hf',   lbl:'hf',   unit:'m',   desc:'Altura final'},
+  {id:'tfly', lbl:'t',    unit:'s',   desc:'Tiempo de vuelo'},
+  {id:'xr',   lbl:'x',    unit:'m',   desc:'Alcance horizontal'},
+  {id:'hmax', lbl:'h_max',unit:'m',   desc:'Altura máxima'},
+];
+
+let gVal=9.8;
+let trajs=[];
+let animT=0,animRunning=false,animLast=null;
+let expanded={};
+
+function r2(n){return Math.round(n*100)/100;}
+function r3(n){return Math.round(n*1000)/1000;}
+function fmt(n){return(n===null||n===undefined||isNaN(n))?'—':r2(n).toString();}
+function deg2rad(d){return d*Math.PI/180;}
+
+function onPlanetChange(){
+  const v=document.getElementById('planet').value;
+  const ci=document.getElementById('g-custom');
+  if(v==='custom'){ci.style.display='';gVal=parseFloat(ci.value)||9.8;}
+  else{ci.style.display='none';gVal=parseFloat(v);}
+  recompute();
+}
+
+function solve(c,v){
+  const g=gVal,res={};
+  VARS.forEach(vr=>{if(c[vr.id])res[vr.id]=parseFloat(v[vr.id])||0;});
+  if(res.v0!==undefined&&res.theta!==undefined){res.vx=r3(res.v0*Math.cos(deg2rad(res.theta)));res.vy0=r3(res.v0*Math.sin(deg2rad(res.theta)));}
+  if(res.vx!==undefined&&res.vy0!==undefined&&res.v0===undefined){res.v0=r3(Math.sqrt(res.vx**2+res.vy0**2));res.theta=r3(Math.atan2(res.vy0,res.vx)*180/Math.PI);}
+  if(res.v0!==undefined&&res.vx!==undefined&&res.vy0===undefined) res.vy0=r3(Math.sqrt(Math.max(0,res.v0**2-res.vx**2)));
+  if(res.v0!==undefined&&res.vy0!==undefined&&res.vx===undefined) res.vx=r3(Math.sqrt(Math.max(0,res.v0**2-res.vy0**2)));
+  if(res.h0===undefined) res.h0=0;
+  if(res.hf===undefined) res.hf=0;
+  if(res.vx!==undefined&&res.vy0!==undefined&&res.tfly===undefined){
+    const A=0.5*g,B=-res.vy0,Cc=res.hf-res.h0;
+    const disc=B*B-4*A*Cc;
+    if(disc>=0){const t1=(-B+Math.sqrt(disc))/(2*A),t2=(-B-Math.sqrt(disc))/(2*A);const tp=[t1,t2].filter(t=>t>1e-6);if(tp.length)res.tfly=r3(Math.max(...tp));}
+  }
+  if(res.tfly!==undefined&&res.xr!==undefined&&res.vx===undefined) res.vx=r3(res.xr/res.tfly);
+  if(res.tfly!==undefined&&res.vx!==undefined&&res.xr===undefined) res.xr=r3(res.vx*res.tfly);
+  if(res.vx!==undefined&&res.tfly!==undefined&&res.xr===undefined) res.xr=r3(res.vx*res.tfly);
+  if(res.vy0!==undefined&&res.h0!==undefined) res.hmax=r3(res.h0+(res.vy0**2)/(2*g));
+  return res;
+}
+
+function canSim(s){return s.vx!==undefined&&s.vy0!==undefined&&s.tfly!==undefined;}
+
+function getMissing(s){
+  if(canSim(s)) return null;
+  if(s.vx===undefined&&s.vy0===undefined) return 'Necesitas v₀+θ, o vx+vy₀';
+  return 'Necesitas h₀+hf, o tiempo de vuelo, o alcance x';
+}
+
+function addTraj(){
+  const i=trajs.length;
+  const id='t'+Date.now();
+  trajs.push({id,color:COLS[i%COLS.length],label:`Trayectoria ${i+1}`,
+    checked:{v0:true,theta:true,h0:true,hf:true},
+    vals:{v0:20,theta:45,h0:0,hf:0},solved:{}});
+  expanded[id]=true;
+  recompute();
+}
+
+function clearAll(){trajs=[];expanded={};resetAnim();render();}
+
+function recompute(){
+  trajs.forEach(tj=>{tj.solved=solve(tj.checked,tj.vals);});
+  render();drawAll();
+}
+
+function render(){
+  renderTrajList();renderResults();
+}
+
+function renderTrajList(){
+  const d=document.getElementById('traj-list');d.innerHTML='';
+  trajs.forEach((tj,i)=>{
+    const card=document.createElement('div');card.className='tcard';
+
+    // header
+    const head=document.createElement('div');head.className='tcard-head';
+    head.onclick=()=>{expanded[tj.id]=!expanded[tj.id];renderTrajList();};
+    const dot=document.createElement('div');dot.className='dot';dot.style.background=tj.color;
+    const lbl=document.createElement('span');lbl.style.cssText='font-size:13px;font-weight:500;flex:1;';lbl.textContent=tj.label;
+    const status=document.createElement('span');
+    if(canSim(tj.solved)){status.style.cssText='font-size:11px;color:var(--color-text-success);';status.textContent='lista';}
+    else{status.style.cssText='font-size:11px;color:var(--color-text-warning);';status.textContent='incompleta';}
+    const delB=document.createElement('button');delB.className='btn danger';delB.textContent='×';
+    delB.onclick=e=>{e.stopPropagation();trajs.splice(i,1);delete expanded[tj.id];resetAnim();render();drawAll();};
+    const chev=document.createElement('span');chev.className='chevron';chev.textContent=expanded[tj.id]?'▲':'▼';
+    head.appendChild(dot);head.appendChild(lbl);head.appendChild(status);head.appendChild(delB);head.appendChild(chev);
+    card.appendChild(head);
+
+    // body
+    if(expanded[tj.id]){
+      const body=document.createElement('div');body.className='tcard-body';
+      VARS.forEach(vr=>{
+        const row=document.createElement('div');row.className='chk-row';
+        const cb=document.createElement('input');cb.type='checkbox';cb.id=`cb-${tj.id}-${vr.id}`;cb.checked=!!tj.checked[vr.id];
+        cb.onchange=()=>{tj.checked[vr.id]=cb.checked;recompute();};
+        const lbl2=document.createElement('label');lbl2.htmlFor=`cb-${tj.id}-${vr.id}`;
+        lbl2.style.cssText='display:flex;align-items:center;gap:5px;cursor:pointer;min-width:110px;';
+        lbl2.innerHTML=`<b style="font-size:13px;min-width:36px;">${vr.lbl}</b><span style="font-size:11px;color:var(--color-text-tertiary);">${vr.desc}</span>`;
+        row.appendChild(cb);row.appendChild(lbl2);
+        if(tj.checked[vr.id]){
+          const inp=document.createElement('input');inp.type='number';inp.value=tj.vals[vr.id]??0;inp.step='any';
+          inp.oninput=e=>{tj.vals[vr.id]=parseFloat(e.target.value)||0;recompute();};
+          const u=document.createElement('span');u.className='unit';u.textContent=vr.unit;
+          row.appendChild(inp);row.appendChild(u);
+        }
+        body.appendChild(row);
+      });
+      // status message
+      const msg=getMissing(tj.solved);
+      if(msg){const w=document.createElement('div');w.className='warn';w.textContent='Faltan datos: '+msg;body.appendChild(w);}
+      else{const ok=document.createElement('div');ok.className='ok';ok.textContent='Datos suficientes para simular';body.appendChild(ok);}
+      card.appendChild(body);
+    }
+    d.appendChild(card);
+  });
+  if(trajs.length===0){d.innerHTML='<div style="font-size:12px;color:var(--color-text-tertiary);margin-bottom:6px;">Sin trayectorias aún.</div>';}
+}
+
+function renderResults(){
+  const d=document.getElementById('results-area');d.innerHTML='';
+  const solvable=trajs.filter(tj=>canSim(tj.solved));
+  if(solvable.length===0) return;
+  solvable.forEach(tj=>{
+    const s=tj.solved;
+    const block=document.createElement('div');
+    block.innerHTML=`
+      <div class="sec" style="display:flex;align-items:center;gap:6px;"><div class="dot" style="background:${tj.color};"></div>${tj.label}</div>
+      <div class="stat-grid">
+        <div class="stat"><div class="stat-lbl">v₀</div><div class="stat-val">${fmt(s.v0)} m/s</div></div>
+        <div class="stat"><div class="stat-lbl">θ</div><div class="stat-val">${fmt(s.theta)}°</div></div>
+        <div class="stat"><div class="stat-lbl">vx</div><div class="stat-val">${fmt(s.vx)} m/s</div></div>
+        <div class="stat"><div class="stat-lbl">vy₀</div><div class="stat-val">${fmt(s.vy0)} m/s</div></div>
+        <div class="stat"><div class="stat-lbl">h₀</div><div class="stat-val">${fmt(s.h0)} m</div></div>
+        <div class="stat"><div class="stat-lbl">hf</div><div class="stat-val">${fmt(s.hf)} m</div></div>
+        <div class="stat"><div class="stat-lbl">t vuelo</div><div class="stat-val">${fmt(s.tfly)} s</div></div>
+        <div class="stat"><div class="stat-lbl">alcance</div><div class="stat-val">${fmt(s.xr)} m</div></div>
+        <div class="stat"><div class="stat-lbl">h_max</div><div class="stat-val">${fmt(s.hmax)} m</div></div>
+      </div>
+      <div style="margin-top:8px;">
+        <div class="step"><div class="step-n">Descomposición</div>
+          vx = ${fmt(s.v0)}·cos(${fmt(s.theta)}°) = <b>${fmt(s.vx)} m/s</b><br>
+          vy₀ = ${fmt(s.v0)}·sin(${fmt(s.theta)}°) = <b>${fmt(s.vy0)} m/s</b>
+        </div>
+        <div class="step"><div class="step-n">Tiempo de vuelo</div>
+          ½g·t² − vy₀·t + (hf−h₀) = 0 → t = <b>${fmt(s.tfly)} s</b>
+        </div>
+        <div class="step"><div class="step-n">Alcance</div>
+          x = vx·t = ${fmt(s.vx)}·${fmt(s.tfly)} = <b>${fmt(s.xr)} m</b>
+        </div>
+        <div class="step"><div class="step-n">Altura máxima</div>
+          h_max = h₀ + vy₀²/(2g) = <b>${fmt(s.hmax)} m</b>
+        </div>
+      </div>`;
+    d.appendChild(block);
+  });
+}
+
+// ── CANVAS ───────────────────────────────────────────────────────────
+const cv=document.getElementById('cv');
+const ctx=cv.getContext('2d');
+function resizeCanvas(){const w=Math.max(200,cv.parentElement.clientWidth);cv.width=w;cv.height=Math.round(w*0.58);}
+function bestStep(r){if(r<=0)return 1;const m=Math.pow(10,Math.floor(Math.log10(r)));const n=r/m;return n<1.5?m:n<3.5?2*m:n<7.5?5*m:10*m;}
+
+function drawArrowV(x1,y1,dx,dy,col){
+  const len=Math.sqrt(dx*dx+dy*dy);if(len<2)return;
+  const x2=x1+dx,y2=y1+dy;
+  ctx.save();ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=1.8;
+  ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+  const a=Math.atan2(y2-y1,x2-x1),hl=7;
+  ctx.beginPath();ctx.moveTo(x2,y2);
+  ctx.lineTo(x2-hl*Math.cos(a-0.4),y2-hl*Math.sin(a-0.4));
+  ctx.lineTo(x2-hl*Math.cos(a+0.4),y2-hl*Math.sin(a+0.4));
+  ctx.closePath();ctx.fill();ctx.restore();
+}
+
+function drawAll(){
+  resizeCanvas();
+  const W=cv.width,H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle=dark?'#1a1a18':'#fafaf8';ctx.fillRect(0,0,W,H);
+  const solvable=trajs.filter(tj=>canSim(tj.solved));
+  if(!solvable.length){
+    ctx.fillStyle=dark?'#6e6c64':'#9e9c94';ctx.font='13px sans-serif';ctx.textAlign='center';
+    ctx.fillText('Agrega una trayectoria con datos suficientes',W/2,H/2);ctx.textAlign='left';return;
+  }
+  const g=gVal;
+  let allX=[0],allY=[0];
+  solvable.forEach(tj=>{
+    const s=tj.solved;const N=120;
+    for(let i=0;i<=N;i++){const t=s.tfly*i/N;allX.push(s.vx*t);allY.push(s.h0+s.vy0*t-0.5*g*t*t);}
+    allY.push(s.h0,s.hf,s.hmax);allX.push(s.xr,0);
+  });
+  const pad=44;
+  const minX=Math.min(...allX),maxX=Math.max(...allX);
+  const minY=Math.min(...allY,0),maxY=Math.max(...allY);
+  const spanX=maxX-minX||10,spanY=maxY-minY||10;
+  const SC=Math.min((W-pad*2)/spanX,(H-pad*2)/spanY)*0.82;
+  const OX=pad-minX*SC,OY=H-pad+minY*SC;
+  const wx=x=>OX+x*SC,wy=y=>OY-y*SC;
+
+  const st=bestStep(Math.max(spanX,spanY)/5);
+  ctx.strokeStyle=dark?'rgba(255,255,255,0.06)':'rgba(0,0,0,0.06)';ctx.lineWidth=0.5;
+  for(let gx=Math.floor(minX/st)*st;gx<=maxX+st;gx+=st){ctx.beginPath();ctx.moveTo(wx(gx),0);ctx.lineTo(wx(gx),H);ctx.stroke();}
+  for(let gy=Math.floor(minY/st)*st;gy<=maxY+st;gy+=st){ctx.beginPath();ctx.moveTo(0,wy(gy));ctx.lineTo(W,wy(gy));ctx.stroke();}
+  ctx.strokeStyle=dark?'rgba(255,255,255,0.18)':'rgba(0,0,0,0.18)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(0,wy(0));ctx.lineTo(W,wy(0));ctx.stroke();
+  ctx.beginPath();ctx.moveTo(wx(0),0);ctx.lineTo(wx(0),H);ctx.stroke();
+  ctx.fillStyle=dark?'#6e6c64':'#9e9c94';ctx.font='10px sans-serif';
+  for(let gx=Math.floor(minX/st)*st;gx<=maxX+st;gx+=st){if(Math.abs(gx)<1e-6)continue;ctx.fillText(r2(gx),wx(gx)-10,wy(0)+13);}
+  for(let gy=Math.floor(minY/st)*st;gy<=maxY+st;gy+=st){if(Math.abs(gy)<1e-6)continue;ctx.fillText(r2(gy),wx(0)+3,wy(gy)+4);}
+
+  solvable.forEach(tj=>{
+    const s=tj.solved,col=tj.color;
+    ctx.save();ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.globalAlpha=0.3;ctx.setLineDash([4,3]);
+    ctx.beginPath();
+    for(let i=0;i<=200;i++){const t=s.tfly*i/200;const lx=wx(s.vx*t),ly=wy(s.h0+s.vy0*t-0.5*g*t*t);i===0?ctx.moveTo(lx,ly):ctx.lineTo(lx,ly);}
+    ctx.stroke();ctx.restore();
+
+    if(animT>0){
+      const tC=Math.min(animT,s.tfly);
+      ctx.save();ctx.strokeStyle=col;ctx.lineWidth=2.5;
+      ctx.beginPath();
+      for(let i=0;i<=120;i++){const t=tC*i/120;const lx=wx(s.vx*t),ly=wy(s.h0+s.vy0*t-0.5*g*t*t);i===0?ctx.moveTo(lx,ly):ctx.lineTo(lx,ly);}
+      ctx.stroke();ctx.restore();
+      const px=s.vx*tC,py=s.h0+s.vy0*tC-0.5*g*tC*tC;
+      const vyN=s.vy0-g*tC;
+      const vscale=SC*0.16;
+      drawArrowV(wx(px),wy(py),s.vx*vscale,0,'#534AB7');
+      drawArrowV(wx(px),wy(py),0,-vyN*vscale,'#0F6E56');
+      drawArrowV(wx(px),wy(py),s.vx*vscale,-vyN*vscale,col);
+      ctx.beginPath();ctx.arc(wx(px),wy(py),6,0,Math.PI*2);ctx.fillStyle=col;ctx.fill();
+      // h_max line
+      ctx.save();ctx.strokeStyle=col;ctx.lineWidth=0.8;ctx.setLineDash([3,3]);ctx.globalAlpha=0.4;
+      ctx.beginPath();ctx.moveTo(0,wy(s.hmax));ctx.lineTo(W,wy(s.hmax));ctx.stroke();ctx.restore();
+      ctx.fillStyle=col;ctx.font='10px sans-serif';ctx.fillText(`h_max=${fmt(s.hmax)}m`,4,wy(s.hmax)-3);
+    }
+    ctx.beginPath();ctx.arc(wx(0),wy(s.h0),4,0,Math.PI*2);ctx.fillStyle=col;ctx.fill();
+    ctx.beginPath();ctx.arc(wx(s.xr),wy(s.hf),4,0,Math.PI*2);ctx.fillStyle=col;ctx.fill();
+  });
+
+  // live HUD
+  if(animT>0&&solvable.length>0){
+    const s=solvable[0].solved,g2=gVal;
+    const tC=Math.min(animT,s.tfly);
+    ctx.save();
+    ctx.fillStyle=dark?'rgba(26,26,24,0.88)':'rgba(250,250,248,0.92)';
+    ctx.strokeStyle=dark?'rgba(255,255,255,0.1)':'rgba(0,0,0,0.08)';ctx.lineWidth=0.5;
+    ctx.beginPath();ctx.roundRect(W-155,6,148,66,6);ctx.fill();ctx.stroke();
+    ctx.font='11px sans-serif';
+    ctx.fillStyle=dark?'#c2c0b6':'#3d3d3a';ctx.fillText(`x = ${r2(s.vx*tC)} m`,W-147,22);
+    ctx.fillText(`y = ${r2(s.h0+s.vy0*tC-0.5*g2*tC*tC)} m`,W-147,36);
+    ctx.fillStyle='#534AB7';ctx.fillText(`vx = ${r2(s.vx)} m/s`,W-147,50);
+    ctx.fillStyle='#0F6E56';ctx.fillText(`vy = ${r2(s.vy0-g2*tC)} m/s`,W-147,64);
+    ctx.restore();
+  }
+}
+
+function toggleAnim(){
+  if(animRunning){animRunning=false;document.getElementById('btn-play').textContent='Reanudar';}
+  else{
+    const solvable=trajs.filter(tj=>canSim(tj.solved));
+    if(!solvable.length) return;
+    animRunning=true;animLast=null;
+    document.getElementById('btn-play').textContent='Pausar';
+    requestAnimationFrame(animFrame);
+  }
+}
+function resetAnim(){
+  animRunning=false;animT=0;animLast=null;
+  document.getElementById('btn-play').textContent='Animar';
+  document.getElementById('t-disp').textContent='0.00';
+  drawAll();
+}
+function animFrame(ts){
+  if(!animRunning)return;
+  if(animLast===null)animLast=ts;
+  const dt=(ts-animLast)/1000;animLast=ts;
+  animT+=dt*0.75;
+  const maxT=Math.max(...trajs.filter(tj=>canSim(tj.solved)).map(tj=>tj.solved.tfly||0),0);
+  if(animT>=maxT){animT=maxT;animRunning=false;document.getElementById('btn-play').textContent='Animar';}
+  document.getElementById('t-disp').textContent=r2(animT).toFixed(2);
+  drawAll();
+  if(animRunning)requestAnimationFrame(animFrame);
+}
+
+window.addEventListener('resize',drawAll);
+addTraj();
+</script>
